@@ -33,9 +33,25 @@ func applyMiddleware(handler http.Handler, middlewareChain ...middleware) http.H
 func contentSecurityPolicyMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
 		nonce := httpx.CSPNonce(request.Context())
-		csp := fmt.Sprintf("default-src'self'; script-src 'self'; 'nonce-%s'; style-src 'self';img-src 'src'; data:;frame-src 'self';obj-src 'none'; base-uri 'self'; form-action 'self'", nonce)
+		csp := fmt.Sprintf("default-src'self'; script-src 'self'; 'nonce-%s'; style-src 'self'; img-src 'self' data:;frame-src 'self';obj-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'", nonce)
 		responseWriter.Header().Set("Content-Security-Policy", csp)
+		responseWriter.Header().Set("X-Frame-Options", "SAMEORIGIN")
+		responseWriter.Header().Set("Referer-Policy", "strict-origin-when-cross-origin")
+		responseWriter.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+		responseWriter.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
+		responseWriter.Header().Set("Origin-Agent-Cluster", "?1")
+		responseWriter.Header().Set("X-DNS-Prefetch-Control", "off")
+		responseWriter.Header().Set("X-Download-Options", "noopen")
+		responseWriter.Header().Set("X-Permitted-Cross-Domain-Policies", "none")
+		responseWriter.Header().Set("X-XSS-Protection", "0")
 		next.ServeHTTP(responseWriter, request)
+	})
+}
+
+func widgetAssetHandler(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cross-Origin-Resource-Policy", "cross-origin")
+		next.ServeHTTP(w, r)
 	})
 }
 
@@ -46,22 +62,22 @@ func noSniffMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-func permissiveCORS(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
-		if origin := request.Header.Get("Origin"); origin != "" {
-			responseWriter.Header().Set("Access-Control-Allow-Origin", origin)
-			responseWriter.Header().Set("Access-Control-Allow-Credentials", "true")
-			responseWriter.Header().Set("Vary", "Origin")
-		}
-		if request.Method == http.MethodOptions {
-			responseWriter.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
-			responseWriter.Header().Set("Access-Control-Allow-Headers", request.Header.Get("Access-Control-Request-Headers"))
-			responseWriter.WriteHeader(http.StatusNoContent)
-			return
-		}
-		next.ServeHTTP(responseWriter, request)
-	})
-}
+// func permissiveCORS(next http.Handler) http.Handler {
+// 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
+// 		if origin := request.Header.Get("Origin"); origin != "" {
+// 			responseWriter.Header().Set("Access-Control-Allow-Origin", origin)
+// 			responseWriter.Header().Set("Access-Control-Allow-Credentials", "true")
+// 			responseWriter.Header().Set("Vary", "Origin")
+// 		}
+// 		if request.Method == http.MethodOptions {
+// 			responseWriter.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS")
+// 			responseWriter.Header().Set("Access-Control-Allow-Headers", request.Header.Get("Access-Control-Request-Headers"))
+// 			responseWriter.WriteHeader(http.StatusNoContent)
+// 			return
+// 		}
+// 		next.ServeHTTP(responseWriter, request)
+// 	})
+// }
 
 func cspNonce(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
@@ -110,6 +126,7 @@ func trustedOriginMiddleware(appOrigin string, renderer *templates.Renderer) fun
 				}
 				if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "Forbidden", "Request origin is not trusted"); err != nil {
 					http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+					return
 				}
 			}
 			if origin, ok := originFromReferer(request.Header.Get("Referer")); ok && origin == appOrigin {
@@ -118,6 +135,7 @@ func trustedOriginMiddleware(appOrigin string, renderer *templates.Renderer) fun
 			}
 			if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "Forbidden", "Request origin is not trusted"); err != nil {
 				http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+				return
 			}
 		})
 	}
