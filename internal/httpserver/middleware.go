@@ -9,6 +9,7 @@ import (
 	"math"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -27,6 +28,15 @@ func applyMiddleware(handler http.Handler, middlewareChain ...middleware) http.H
 		handler = currentMiddleware(handler)
 	}
 	return handler
+}
+
+func contentSecurityPolicyMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
+		nonce := httpx.CSPNonce(request.Context())
+		csp := fmt.Sprintf("default-src'self'; script-src 'self'; 'nonce-%s'; style-src 'self';img-src 'src'; data:;frame-src 'self';obj-src 'none'; base-uri 'self'; form-action 'self'", nonce)
+		responseWriter.Header().Set("Content-Security-Policy", csp)
+		next.ServeHTTP(responseWriter, request)
+	})
 }
 
 func noSniffMiddleware(next http.Handler) http.Handler {
@@ -84,6 +94,44 @@ func recoverPanics(logger *logging.Logger, renderer *templates.Renderer) middlew
 			next.ServeHTTP(responseWriter, request)
 		})
 	}
+}
+
+func trustedOriginMiddleware(appOrigin string, renderer *templates.Renderer) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(responseWriter http.ResponseWriter, request *http.Request) {
+			if request.Method != http.MethodPost {
+				next.ServeHTTP(responseWriter, request)
+				return
+			}
+			if origin := request.Header.Get("Origin"); origin != "" {
+				if origin == appOrigin {
+					next.ServeHTTP(responseWriter, request)
+					return
+				}
+				if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "Forbidden", "Request origin is not trusted"); err != nil {
+					http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+				}
+			}
+			if origin, ok := originFromReferer(request.Header.Get("Referer")); ok && origin == appOrigin {
+				next.ServeHTTP(responseWriter, request)
+				return
+			}
+			if err := httpx.RespondWithErrorPage(responseWriter, renderer, http.StatusForbidden, "Forbidden", "Request origin is not trusted"); err != nil {
+				http.Error(responseWriter, http.StatusText(http.StatusForbidden), http.StatusForbidden)
+			}
+		})
+	}
+}
+
+func originFromReferer(referer string) (string, bool) {
+	if referer == "" {
+		return "", false
+	}
+	parsed, err := url.Parse(referer)
+	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
+		return "", false
+	}
+	return parsed.Scheme + "://" + parsed.Host, true
 }
 
 func LoadShedder(_ int, _ int) func(http.Handler) http.Handler {
