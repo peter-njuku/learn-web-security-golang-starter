@@ -3,6 +3,7 @@ package reviews
 import (
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/bootdotdev/learn-web-security/internal/accounts"
 	"github.com/bootdotdev/learn-web-security/internal/auth/sessions"
@@ -237,5 +238,15 @@ func parseRating(value string) (int64, bool) {
 }
 
 func parseBody(value string) (string, bool) {
-	return value, value != ""
+	const maxCodePoints rune = 1000
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return value, false
+	}
+	for _, r := range value {
+		if r > maxCodePoints {
+			return "", false
+		}
+	}
+	return value, true
 }
