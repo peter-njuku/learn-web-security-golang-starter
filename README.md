@@ -87,3 +87,5 @@ Do not deploy it or use its security patterns in a real application. Its credent
 - `Dockerfile`: defines the initial single-stage container image
 
 Course composed and can be accessed at [boot.dev](https://boot.dev)
+
+Left at Data Leaks
