@@ -10,6 +10,15 @@ import (
 	"time"
 )
 
+var sensitiveFields = map[string]struct{}{
+	"sessionId":   {},
+	"resetToken":  {},
+	"resetLink":   {},
+	"secret":      {},
+	"adminNotes":  {},
+	"storagePath": {},
+}
+
 type Logger struct {
 	mutex sync.Mutex
 	file  *os.File
@@ -40,8 +49,21 @@ func (logger *Logger) Event(eventName string, fields map[string]any) error {
 
 	logger.mutex.Lock()
 	defer logger.mutex.Unlock()
+	record = redact(record)
 	if err := json.NewEncoder(logger.file).Encode(record); err != nil {
 		return fmt.Errorf("write application log: %w", err)
 	}
 	return nil
+}
+
+func redact(fields map[string]any) map[string]any {
+	redacted := make(map[string]any, len(fields))
+	for name, value := range fields {
+		if _, sensitive := sensitiveFields[name]; sensitive {
+			redacted[name] = "[REDACTED]"
+			continue
+		}
+		redacted[name] = value
+	}
+	return redacted
 }
